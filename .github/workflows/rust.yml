@@ -56,7 +56,10 @@ jobs:
             GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: grcov
-        run: grcov . --binary-path target/debug/deps/ -s . -t lcov --ignore-not-existing --ignore '../**' --ignore '/*' --ignore 'C:/' -o ./lcov.info
+        # Point grcov at target/debug/ rather than target/debug/deps/: Rust 1.100
+        # moved test binaries to target/debug/build/<pkg>/<hash>/out/, and grcov
+        # searches the directory recursively so this covers both layouts.
+        run: grcov . --binary-path target/debug/ -s . -t lcov --ignore-not-existing --ignore '../**' --ignore '/*' --ignore 'C:/' -o ./lcov.info
 
       - name: codecov upload
         uses: codecov/codecov-action@v7.1.1
@@ -95,19 +98,7 @@ jobs:
             target: aarch64-unknown-linux-gnu
             builder: cross
 
-          # Apple MacOS builds
-          - arch: amd64
-            run_on: macos-latest
-            os: darwin
-            target: x86_64-apple-darwin
-            builder: cargo
-          - arch: arm64
-            run_on: macos-latest
-            os: darwin
-            target: aarch64-apple-darwin
-            builder: cargo
-
-    steps:
+    steps: &build-steps
       - name: Get Rust Stable
         uses: dtolnay/rust-toolchain@stable
         with:
@@ -149,6 +140,34 @@ jobs:
         with:
           name: imgsort-${{ matrix.os }}-${{ matrix.arch }}${{ matrix.extension }}
           path: target/${{ matrix.target }}/release/imgsort${{ matrix.extension }}
+
+  build-macos:
+    name: ${{ matrix.os }}-${{ matrix.arch }}-release
+    runs-on: ${{ matrix.run_on }}
+    # macOS runners are scarce, so Apple builds only run when preparing a release.
+    if: github.event_name == 'release'
+
+    needs:
+      - version
+
+    strategy:
+      matrix:
+        include:
+          # Apple MacOS builds
+          - arch: amd64
+            run_on: macos-latest
+            os: darwin
+            target: x86_64-apple-darwin
+            extension: ""
+            builder: cargo
+          - arch: arm64
+            run_on: macos-latest
+            os: darwin
+            target: aarch64-apple-darwin
+            extension: ""
+            builder: cargo
+
+    steps: *build-steps
 
   docker-build:
     name: Docker Build
@@ -293,6 +312,7 @@ jobs:
     if: github.event_name == 'release'
     needs:
       - build
+      - build-macos
     steps:
       - name: Update Homebrew Tap
         uses: SierraSoftworks/actions-tap@v1
