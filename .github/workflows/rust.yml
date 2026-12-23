@@ -95,19 +95,7 @@ jobs:
             target: aarch64-unknown-linux-gnu
             builder: cross
 
-          # Apple MacOS builds
-          - arch: amd64
-            run_on: macos-latest
-            os: darwin
-            target: x86_64-apple-darwin
-            builder: cargo
-          - arch: arm64
-            run_on: macos-latest
-            os: darwin
-            target: aarch64-apple-darwin
-            builder: cargo
-
-    steps:
+    steps: &build-steps
       - name: Get Rust Stable
         uses: dtolnay/rust-toolchain@stable
         with:
@@ -149,6 +137,34 @@ jobs:
         with:
           name: imgsort-${{ matrix.os }}-${{ matrix.arch }}${{ matrix.extension }}
           path: target/${{ matrix.target }}/release/imgsort${{ matrix.extension }}
+
+  build-macos:
+    name: ${{ matrix.os }}-${{ matrix.arch }}-release
+    runs-on: ${{ matrix.run_on }}
+    # macOS runners are scarce, so Apple builds only run when preparing a release.
+    if: github.event_name == 'release'
+
+    needs:
+      - version
+
+    strategy:
+      matrix:
+        include:
+          # Apple MacOS builds
+          - arch: amd64
+            run_on: macos-latest
+            os: darwin
+            target: x86_64-apple-darwin
+            extension: ""
+            builder: cargo
+          - arch: arm64
+            run_on: macos-latest
+            os: darwin
+            target: aarch64-apple-darwin
+            extension: ""
+            builder: cargo
+
+    steps: *build-steps
 
   docker-build:
     name: Docker Build
@@ -293,6 +309,7 @@ jobs:
     if: github.event_name == 'release'
     needs:
       - build
+      - build-macos
     steps:
       - name: Update Homebrew Tap
         uses: SierraSoftworks/actions-tap@v1
